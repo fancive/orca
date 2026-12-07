@@ -11,6 +11,19 @@ import type { AgentCatalogEntry } from './agent-catalog'
 export function primaryAgentCatalogEntries(): AgentCatalogEntry[] {
   return [
     {
+      id: 'codex',
+      label: translate('auto.lib.agent.catalog.760bc6883d', 'Codex'),
+      cmd: 'codex',
+      homepageUrl: 'https://github.com/openai/codex'
+    },
+    {
+      id: 'antigravity',
+      label: translate('auto.lib.agent.catalog.691dd11789', 'Antigravity'),
+      cmd: 'agy',
+      searchAliases: ['agy'],
+      homepageUrl: 'https://antigravity.google/docs/getting-started?tab=cli'
+    },
+    {
       id: 'claude',
       label: translate('auto.lib.agent.catalog.0708ed89f1', 'Claude'),
       cmd: 'claude',
@@ -29,12 +42,6 @@ export function primaryAgentCatalogEntries(): AgentCatalogEntry[] {
       // Crop OpenClaude’s official padded favicon so the mark remains legible at 12px.
       iconUrl: openClaudeLogoUrl,
       homepageUrl: 'https://openclaude.gitlawb.com/'
-    },
-    {
-      id: 'codex',
-      label: translate('auto.lib.agent.catalog.760bc6883d', 'Codex'),
-      cmd: 'codex',
-      homepageUrl: 'https://github.com/openai/codex'
     },
     {
       id: 'grok',
@@ -131,13 +138,6 @@ export function primaryAgentCatalogEntries(): AgentCatalogEntry[] {
       label: translate('auto.lib.agent.catalog.d443a47995', 'Prime Agent'),
       cmd: 'prime-agent',
       homepageUrl: 'https://github.com/PrimeIntellect-ai/prime-agent'
-    },
-    {
-      id: 'antigravity',
-      label: translate('auto.lib.agent.catalog.691dd11789', 'Antigravity'),
-      cmd: 'agy',
-      searchAliases: ['agy'],
-      homepageUrl: 'https://antigravity.google/docs/getting-started?tab=cli'
     }
   ]
 }

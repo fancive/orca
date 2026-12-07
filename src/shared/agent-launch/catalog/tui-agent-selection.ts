@@ -4,10 +4,11 @@ import { isTuiAgent } from './tui-agent-config'
 
 // Match desktop catalog order: this determines fallback priority without a selected default.
 export const TUI_AGENT_AUTO_PICK_ORDER = [
+  'codex',
+  'antigravity',
   'claude',
   'claude-agent-teams',
   'openclaude',
-  'codex',
   'grok',
   'copilot',
   'opencode2',
@@ -23,7 +24,6 @@ export const TUI_AGENT_AUTO_PICK_ORDER = [
   'pi',
   'omp',
   'prime-agent',
-  'antigravity',
   'aider',
   'goose',
   'amp',
