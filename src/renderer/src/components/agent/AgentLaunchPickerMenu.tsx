@@ -172,13 +172,55 @@ export function AgentLaunchPickerMenu({
   const enabled = (entry: AgentPickerEntry) => !disabled && entry.surfaces.length > 0
   const showBlankTerminal = !!onSelectBlankTerminal && agentPickerBlankTerminalMatches(query)
   // Why: a query naming an agent ("codex") should surface that agent before other agents' model setups.
-  const firstEntry = showBlankTerminal ? undefined : visible.find(enabled)
+  const firstEntry = visible.find(enabled)
   const firstSetup =
     showBlankTerminal || firstEntry ? undefined : setups.find((setup) => enabled(setup.entry))
   const showSearchDefault = searchFocused && query.trim().length > 0
   const shownChoices = (choices ?? []).filter(
     (choice) => !query.trim() || choiceMatches(choice, query)
   )
+  const agentRows = visible.map((entry) => (
+    <AgentPickerMenuRow
+      key={entry.agent}
+      draftScope={draftScope}
+      entry={entry}
+      mode={mode}
+      searchDefault={showSearchDefault && entry === firstEntry}
+      source={draftForEntry?.(entry)}
+      selected={value?.agent === entry.agent ? value : undefined}
+      setupDisabled={setupDisabled}
+      openSetup={openSetup}
+      onSetupOpenChange={setActiveSetup}
+      disabled={disabled}
+      terminalBlocked={terminalBlocked}
+      runLaunch={runLaunch}
+      onSelectAgent={onSelectAgent}
+      isDefault={defaultAgent === entry.agent}
+      onSetDefault={onSetDefault}
+      shortcut={mode !== 'select' ? shortcutLabels?.get(entry.agent) : undefined}
+    />
+  ))
+  if (showBlankTerminal) {
+    agentRows.splice(
+      2,
+      0,
+      <AgentDefaultContextMenu
+        key="blank"
+        isDefault={defaultAgent === 'blank'}
+        onSetDefault={onSetDefault ? () => onSetDefault('blank') : undefined}
+      >
+        <DropdownMenuItem
+          variant="launch"
+          disabled={disabled}
+          data-search-default={(showSearchDefault && !firstEntry) || undefined}
+          onSelect={onSelectBlankTerminal}
+        >
+          <Terminal className="size-4" />
+          {t('auto.components.agent.AgentCombobox.986f946354', 'Blank Terminal')}
+        </DropdownMenuItem>
+      </AgentDefaultContextMenu>
+    )
+  }
   return (
     <div ref={root} data-agent-launch-picker="true">
       {!hideSearch ? (
@@ -226,46 +268,7 @@ export function AgentLaunchPickerMenu({
       ) : null}
       <AgentPickerResultsScroller>
         <div data-agent-picker-agent-results>
-          {showBlankTerminal ? (
-            <AgentDefaultContextMenu
-              isDefault={defaultAgent === 'blank'}
-              onSetDefault={onSetDefault ? () => onSetDefault('blank') : undefined}
-            >
-              <DropdownMenuItem
-                variant="launch"
-                disabled={disabled}
-                data-search-default={showSearchDefault || undefined}
-                onSelect={onSelectBlankTerminal}
-              >
-                <Terminal className="size-4" />
-                {t('auto.components.agent.AgentCombobox.986f946354', 'Blank Terminal')}
-              </DropdownMenuItem>
-            </AgentDefaultContextMenu>
-          ) : null}
-          {visible.map((entry) => {
-            const source = draftForEntry?.(entry)
-            return (
-              <AgentPickerMenuRow
-                key={entry.agent}
-                draftScope={draftScope}
-                entry={entry}
-                mode={mode}
-                searchDefault={showSearchDefault && entry === firstEntry}
-                source={source}
-                selected={value?.agent === entry.agent ? value : undefined}
-                setupDisabled={setupDisabled}
-                openSetup={openSetup}
-                onSetupOpenChange={setActiveSetup}
-                disabled={disabled}
-                terminalBlocked={terminalBlocked}
-                runLaunch={runLaunch}
-                onSelectAgent={onSelectAgent}
-                isDefault={defaultAgent === entry.agent}
-                onSetDefault={onSetDefault}
-                shortcut={mode !== 'select' ? shortcutLabels?.get(entry.agent) : undefined}
-              />
-            )
-          })}
+          {agentRows}
           {setups.map((setup) => {
             const source = draftForEntry?.(setup.entry)
             return (

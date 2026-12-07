@@ -41,6 +41,44 @@ export function AgentPickerAgentTabs({
   onLeaveUp?: () => void
 }) {
   const t = useTranslate()
+  const tabs = entries.map((entry) => {
+    const missing = entry.surfaces.length === 0
+    return (
+      <AgentDefaultContextMenu
+        key={entry.agent}
+        isDefault={defaultAgent === entry.agent}
+        onSetDefault={onSetDefault && !missing ? () => onSetDefault(entry.agent) : undefined}
+      >
+        <AgentPickerRailTab
+          label={entry.label}
+          selected={entry.agent === pane}
+          missing={missing}
+          onClick={() => onSelect(entry.agent)}
+        >
+          <AgentVariantIcon agent={entry.agent} size={16} />
+        </AgentPickerRailTab>
+      </AgentDefaultContextMenu>
+    )
+  })
+  if (blankTerminal) {
+    tabs.splice(
+      2,
+      0,
+      <AgentDefaultContextMenu
+        key={blankTerminal.id}
+        isDefault={blankTerminal.isDefault ?? false}
+        onSetDefault={blankTerminal.onSetDefault}
+      >
+        <AgentPickerRailTab
+          label={blankTerminal.label}
+          selected={pane === null}
+          onClick={blankTerminal.onSelect}
+        >
+          <SquareTerminal className="size-4" />
+        </AgentPickerRailTab>
+      </AgentDefaultContextMenu>
+    )
+  }
   return (
     // Why: once one tab's label shows, the next tab's shows without a second wait.
     <TooltipProvider skipDelayDuration={300}>
@@ -81,42 +119,7 @@ export function AgentPickerAgentTabs({
           }
         }}
       >
-        {blankTerminal ? (
-          <>
-            <AgentDefaultContextMenu
-              isDefault={blankTerminal.isDefault ?? false}
-              onSetDefault={blankTerminal.onSetDefault}
-            >
-              <AgentPickerRailTab
-                label={blankTerminal.label}
-                selected={pane === null}
-                onClick={blankTerminal.onSelect}
-              >
-                <SquareTerminal className="size-4" />
-              </AgentPickerRailTab>
-            </AgentDefaultContextMenu>
-            <div aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
-          </>
-        ) : null}
-        {entries.map((entry) => {
-          const missing = entry.surfaces.length === 0
-          return (
-            <AgentDefaultContextMenu
-              key={entry.agent}
-              isDefault={defaultAgent === entry.agent}
-              onSetDefault={onSetDefault && !missing ? () => onSetDefault(entry.agent) : undefined}
-            >
-              <AgentPickerRailTab
-                label={entry.label}
-                selected={entry.agent === pane}
-                missing={missing}
-                onClick={() => onSelect(entry.agent)}
-              >
-                <AgentVariantIcon agent={entry.agent} size={16} />
-              </AgentPickerRailTab>
-            </AgentDefaultContextMenu>
-          )
-        })}
+        {tabs}
       </div>
     </TooltipProvider>
   )
