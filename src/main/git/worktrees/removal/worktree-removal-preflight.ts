@@ -5,8 +5,8 @@ import {
   SUBMODULE_DIRTY_REMOVAL_DETAIL,
   SUBMODULE_REMOVAL_REFUSAL
 } from '../../../../shared/worktree/removal/removal'
-import { gitExecFileAsync } from '../../command-runner/git-exec-file'
-import { gitStreamStdout } from '../../command-runner/git-stream-stdout'
+import { gitOptionalLocksDisabledEnv } from '../../command-runner/git-environment/git-process-env'
+import { gitStreamStdout, type GitStreamOptions } from '../../command-runner/git-stream-stdout'
 import { resolveGitDir } from '../../source-control/resolve-git-dir'
 import type { WorktreeRemovalPreflightOptions } from '../worktree-operation-options'
 import {
@@ -25,13 +25,16 @@ export async function assertWorktreeCleanForRemoval(
   }
 
   const { ignoredUntrackedPaths = [], ...gitOptions } = options
-  const bound = adminDirectory
-    ? { env: { ...process.env, GIT_DIR: join(worktreePath, '.git'), GIT_WORK_TREE: worktreePath } }
-    : {}
+  const env = gitOptionalLocksDisabledEnv()
+  if (adminDirectory) {
+    env.GIT_DIR = join(worktreePath, '.git')
+    env.GIT_WORK_TREE = worktreePath
+  }
   const execution = {
     ...gitExecOptions(worktreePath, gitOptions),
-    ...bound,
-    timeout: gitOptions.timeout ?? WORKTREE_REMOVAL_PREFLIGHT_TIMEOUT_MS
+    env,
+    timeoutMs: gitOptions.timeout ?? WORKTREE_REMOVAL_PREFLIGHT_TIMEOUT_MS,
+    maxStderrBuffer: 64 * 1024
   }
   // Native Windows deletion bypasses Git, so Git's refusal must hold here, before any status read.
   if (
@@ -48,23 +51,7 @@ export async function assertWorktreeCleanForRemoval(
       execution,
       await resolveGitDir(worktreePath, gitOptions)
     ).catch(() => false)
-  const useNullTerminatedStatus = ignoredUntrackedPaths.length > 0
-  const { stdout } = await gitExecFileAsync(
-    [
-      'status',
-      '--porcelain',
-      ...(useNullTerminatedStatus ? ['-z'] : []),
-      '--untracked-files=all',
-      // User ignore-submodules config must not hide edits from the dirty check.
-      '--ignore-submodules=none'
-    ],
-    execution
-  )
-  // Use the same entries for the verdict and the error message.
-  const blockingEntries = useNullTerminatedStatus
-    ? getBlockingUntrackedStatusEntries(stdout, ignoredUntrackedPaths)
-    : null
-  if (blockingEntries ? blockingEntries.length === 0 : !stdout.trim()) {
+  if (!(await hasBlockingWorktreeChanges(execution, ignoredUntrackedPaths))) {
     // Git refuses these even when clean; refuse before teardown instead of after terminals stop.
     if (await hasSubmoduleCheckout()) {
       throw new Error(SUBMODULE_REMOVAL_REFUSAL)
@@ -72,22 +59,17 @@ export async function assertWorktreeCleanForRemoval(
     return
   }
 
-  const blockingStatus = blockingEntries ? blockingEntries.join('\n') : stdout
   if (await hasSubmoduleCheckout()) {
-    // Force Delete also destroys submodule-only commits; put that detail before stdout for the formatter.
-    throw new Error(`${SUBMODULE_DIRTY_REMOVAL_DETAIL}\n${blockingStatus.trim()}`)
+    throw new Error(SUBMODULE_DIRTY_REMOVAL_DETAIL)
   }
 
-  // Render filtered entries without raw NULs or tolerated shared links.
-  throw Object.assign(new Error('Worktree has uncommitted or untracked changes.'), {
-    stdout: blockingStatus
-  })
+  throw new Error('Worktree has uncommitted or untracked changes.')
 }
 
 /** Git's own refusal test: submodule repositories under the admin directory, or a gitlink checked out with its `.git`. */
 async function containsSubmoduleCheckout(
   hostWorktreePath: string,
-  execution: Parameters<typeof gitExecFileAsync>[1],
+  execution: Omit<GitStreamOptions, 'onStdout'>,
   adminDirectory: string | null
 ): Promise<boolean> {
   if (adminDirectory && !(await isWorktreePathMissing(join(adminDirectory, 'modules')))) {
@@ -102,10 +84,7 @@ async function containsSubmoduleCheckout(
 }
 
 /** Stream the index keeping only gitlinks; a large repository's full listing exceeds the buffered cap. */
-async function readGitlinkPaths(
-  execution: Parameters<typeof gitExecFileAsync>[1]
-): Promise<string[]> {
-  const { cwd, env, wslDistro, signal, admissionTier, timeout } = execution
+async function readGitlinkPaths(execution: Omit<GitStreamOptions, 'onStdout'>): Promise<string[]> {
   const gitlinks: string[] = []
   const keepGitlink = (entry: string): void => {
     if (entry.startsWith('160000 ')) {
@@ -114,15 +93,9 @@ async function readGitlinkPaths(
   }
   let carry = ''
   await gitStreamStdout(['ls-files', '--stage', '-z'], {
-    cwd,
-    env,
-    wslDistro,
-    signal,
-    admissionTier,
-    timeoutMs: timeout,
+    ...execution,
     // Only gitlink paths are retained, so index size is not a memory risk.
     maxBuffer: Number.MAX_SAFE_INTEGER,
-    maxStderrBuffer: 64 * 1024,
     onStdout: (chunk) => {
       const entries = (carry + chunk).split('\0')
       carry = entries.pop() ?? ''
@@ -133,11 +106,10 @@ async function readGitlinkPaths(
   return gitlinks
 }
 
-/** Exclude only the untracked shared links tolerated by the caller. */
-function getBlockingUntrackedStatusEntries(
-  status: string,
+async function hasBlockingWorktreeChanges(
+  execution: Omit<GitStreamOptions, 'onStdout'>,
   ignoredUntrackedPaths: readonly string[]
-): string[] {
+): Promise<boolean> {
   const ignored = new Set(
     ignoredUntrackedPaths
       .map((entry) =>
@@ -148,10 +120,21 @@ function getBlockingUntrackedStatusEntries(
       )
       .filter((entry) => entry && !entry.split('/').includes('..'))
   )
-  return status
-    .split('\0')
-    .filter(Boolean)
-    .filter(
-      (entry) => !(entry.startsWith('?? ') && ignored.has(entry.slice(3).replace(/\\/g, '/')))
-    )
+  let carry = ''
+  const { stoppedEarly } = await gitStreamStdout(
+    // User ignore-submodules config must not hide edits from the dirty check.
+    ['status', '--porcelain', '-z', '--untracked-files=all', '--ignore-submodules=none'],
+    {
+      ...execution,
+      onStdout: (chunk) => {
+        const entries = (carry + chunk).split('\0')
+        carry = entries.pop() ?? ''
+        // A rename's first field already blocks deletion, so its second path never needs parsing.
+        return entries.some(
+          (entry) => !(entry.startsWith('?? ') && ignored.has(entry.slice(3).replace(/\\/g, '/')))
+        )
+      }
+    }
+  )
+  return stoppedEarly || carry.length > 0
 }

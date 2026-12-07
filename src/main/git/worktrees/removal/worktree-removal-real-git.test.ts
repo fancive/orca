@@ -20,6 +20,7 @@ import {
 } from './worktree-delete-limit'
 import { assertWorktreeCleanForRemoval } from './worktree-removal-preflight'
 import { areWorktreePathsEqual } from '../catalog/worktree-path-comparison'
+import { formatWorktreeRemovalError } from '../../../ipc/worktrees/paths/worktree-logic'
 import { isPrunableGitFileWorktree } from '../../../workspaces/removal/worktree-prunable-git-file'
 import { removeStaleLocalWorktreeRegistration } from '../../../workspaces/removal/local-worktree-removal-recovery'
 import {
@@ -76,6 +77,26 @@ afterEach(async () => {
 })
 
 describe('worktree removal against the real Git binary', () => {
+  // A 24,000-entry index can take longer to scan on Windows runners.
+  it('refuses a dirty checkout with a short error even when Git status exceeds the RPC limit', async () => {
+    const blob = (await git(['hash-object', '-w', 'seed.txt'], worktreePath)).trim()
+    const entries = Array.from(
+      { length: 24_000 },
+      (_, i) => `100644 ${blob}\t${'nested-directory/'.repeat(12)}file-${i}.txt\n`
+    )
+    const indexInfo = execFileAsync('git', ['update-index', '--index-info'], { cwd: worktreePath })
+    indexInfo.child.stdin?.end(entries.join(''))
+    await indexInfo
+
+    const refusal = await assertWorktreeCleanForRemoval(worktreePath).catch(
+      (error: unknown) => error
+    )
+    expect(formatWorktreeRemovalError(refusal, worktreePath, false)).toBe(
+      `Failed to delete worktree at ${worktreePath}. Worktree has uncommitted or untracked changes.`
+    )
+    expect(await isRegistered(worktreePath)).toBe(true)
+  }, 60_000)
+
   it('keeps the checkout when the pre-delete check refuses', async () => {
     await expect(
       removeWorktree(repoPath, worktreePath, true, {
